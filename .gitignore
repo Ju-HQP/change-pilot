@@ -1,1 +1,5 @@
+# Dépendances Node
 node_modules/
+
+# Données générées par l'API
+/sandbox/
