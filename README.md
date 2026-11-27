@@ -179,6 +179,16 @@ Toutes les erreurs ont la même forme :
 { "error": "not_approved", "message": "Execution impossible depuis l'etat draft" }
 ```
 
-### Cycle d'un changement
+### Cycle d'un changement (/api/changes)
 
 `draft` → `approved` → `running` → `succeeded` | `partially_failed` | `failed` → `rolled_back`
+
+on envoie une requête de changement
+un admin approuve la requête
+on peut alors exécuter le changement
+l'exécution peut être
+succès -> toutes les cibles ont été modifiées
+échec partiel -> certaines cibles n'ont pas été modifiées
+échec -> aucune cible modifiée
+
+si nécessaire on peut annuler le changement avec un retour en arrière (rollback)
