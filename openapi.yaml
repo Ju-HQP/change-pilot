@@ -1,0 +1,785 @@
+openapi: 3.0.3
+info:
+  title: ChangePilot API
+  version: 1.0.0
+  description: |
+    API REST qui prepare, deploie et annule des changements de configuration
+    sur des cibles logiques. Chaque cible est un repertoire local situe sous
+    `sandbox/targets/` : ce ne sont pas des machines distantes.
+
+    Roles (un role superieur inclut les droits des roles inferieurs) :
+    lecteur, operateur, administrateur. Les cles de demonstration sont
+    `key-lecteur`, `key-operateur` et `key-admin`.
+
+    Cycle d'un changement : draft, approved, running, puis succeeded,
+    partially_failed ou failed, et enfin rolled_back apres une restauration.
+servers:
+  - url: http://127.0.0.1:8080
+    description: Serveur local de demonstration
+security:
+  - AdminKey: []
+tags:
+  - name: Sante
+  - name: Cibles
+  - name: Versions de configuration
+  - name: Changements
+  - name: Executions
+  - name: Audit
+paths:
+  /health:
+    get:
+      tags: [Sante]
+      summary: Verifier que l'API repond
+      security: []
+      responses:
+        "200":
+          description: L'API repond
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+                required: [status]
+  /api/targets:
+    get:
+      tags: [Cibles]
+      summary: Lister les cibles gerees
+      description: "Role minimal : lecteur."
+      responses:
+        "200":
+          description: Liste des cibles
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Target"
+                required: [items]
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [Cibles]
+      summary: Ajouter une cible geree
+      description: |
+        Role minimal : administrateur. Le repertoire de la cible est cree sous
+        `sandbox/targets/` avec une configuration initiale. Le client ne
+        fournit jamais de chemin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TargetCreate"
+      responses:
+        "201":
+          description: Cible creee
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Target"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: La cible existe deja
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: target_exists
+                message: Cette cible existe deja
+  /api/targets/{id}:
+    get:
+      tags: [Cibles]
+      summary: Lire l'etat d'une cible
+      description: "Role minimal : lecteur."
+      parameters:
+        - $ref: "#/components/parameters/TargetId"
+      responses:
+        "200":
+          description: La cible
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Target"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/config-versions:
+    post:
+      tags: [Versions de configuration]
+      summary: Creer une version de configuration immuable
+      description: |
+        Role minimal : operateur. Une version publiee ne peut plus etre
+        modifiee : toute modification passe par la creation d'une nouvelle
+        version. Une version n'est liee a aucune cible : ce lien est cree par
+        un changement.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfigContent"
+      responses:
+        "201":
+          description: Version creee
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConfigVersion"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/config-versions/{id}:
+    get:
+      tags: [Versions de configuration]
+      summary: Consulter une version de configuration
+      description: "Role minimal : lecteur."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          example: config-v1
+      responses:
+        "200":
+          description: La version
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConfigVersion"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/changes:
+    post:
+      tags: [Changements]
+      summary: Preparer un changement
+      description: |
+        Role minimal : operateur. Associe une version de configuration a une
+        liste de cibles. Le changement est cree a l'etat `draft`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangeCreate"
+      responses:
+        "201":
+          description: Changement cree
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Change"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Version ou cible inconnue (`version_not_found` ou `target_not_found`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: target_not_found
+                message: "Cible inconnue : fantome-01"
+  /api/changes/{id}:
+    get:
+      tags: [Changements]
+      summary: Lire l'etat d'un changement
+      description: "Role minimal : lecteur."
+      parameters:
+        - $ref: "#/components/parameters/ChangeId"
+      responses:
+        "200":
+          description: Le changement
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Change"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/changes/{id}/plans:
+    post:
+      tags: [Changements]
+      summary: Creer une previsualisation (dry run)
+      description: |
+        Role minimal : operateur. Compare le contenu actuel des fichiers avec
+        l'etat desire. N'ecrit aucun fichier et ne modifie pas l'etat du
+        changement. La requete n'a pas de corps.
+      parameters:
+        - $ref: "#/components/parameters/ChangeId"
+      responses:
+        "201":
+          description: Previsualisation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Plan"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/changes/{id}/approvals:
+    post:
+      tags: [Changements]
+      summary: Approuver un changement
+      description: |
+        Role minimal : administrateur. Transition `draft` vers `approved`.
+        La requete n'a pas de corps.
+      parameters:
+        - $ref: "#/components/parameters/ChangeId"
+      responses:
+        "201":
+          description: Changement approuve
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Approval"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Le changement n'est plus a l'etat `draft`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: invalid_transition
+                message: Approbation impossible depuis l'etat approved
+  /api/changes/{id}/executions:
+    post:
+      tags: [Changements]
+      summary: Deployer un changement approuve
+      description: |
+        Role minimal : administrateur. Pour chaque cible disponible, l'API
+        sauvegarde le fichier actuel dans un instantane puis ecrit la nouvelle
+        configuration. Le deploiement est synchrone : la reponse contient le
+        resultat final. Une cible indisponible echoue avec la raison
+        `target_unavailable` sans bloquer les autres. La requete n'a pas de
+        corps.
+      parameters:
+        - $ref: "#/components/parameters/ChangeId"
+      responses:
+        "201":
+          description: Execution terminee (succeeded, partially_failed ou failed)
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Execution"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: |
+            Execution refusee : changement non approuve (`not_approved`) ou
+            cible deja verrouillee par un autre deploiement (`target_locked`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: not_approved
+                message: Execution impossible depuis l'etat draft
+  /api/executions/{id}:
+    get:
+      tags: [Executions]
+      summary: Suivre le detail d'une execution par cible
+      description: "Role minimal : lecteur."
+      parameters:
+        - $ref: "#/components/parameters/ExecutionId"
+      responses:
+        "200":
+          description: L'execution
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Execution"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/executions/{id}/rollbacks:
+    post:
+      tags: [Executions]
+      summary: Restaurer la version precedente des cibles modifiees
+      description: |
+        Role minimal : operateur. Restaure, pour chaque cible modifiee par
+        l'execution, le contenu sauvegarde avant le deploiement, puis verifie
+        que le fichier est identique octet pour octet a l'instantane. Une
+        seconde demande sur la meme execution renvoie `already_rolled_back`.
+        La requete n'a pas de corps.
+      parameters:
+        - $ref: "#/components/parameters/ExecutionId"
+      responses:
+        "201":
+          description: Resultat du retour arriere (succeeded ou failed)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Rollback"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: |
+            Retour arriere impossible : `already_rolled_back`,
+            `execution_running`, `nothing_to_restore` ou `target_locked`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: already_rolled_back
+                message: Cette execution a deja ete restauree
+  /api/audit-events:
+    get:
+      tags: [Audit]
+      summary: Consulter les evenements sensibles
+      description: |
+        Role minimal : administrateur. Chaque evenement indique l'acteur,
+        l'action, la cible, la date et le resultat. Les cles d'authentification
+        ne sont jamais enregistrees. Un acces refuse pour droits insuffisants
+        est aussi trace, avec le resultat `denied`.
+      responses:
+        "200":
+          description: Journal d'audit, du plus ancien au plus recent
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AuditEvent"
+                required: [items]
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+components:
+  securitySchemes:
+    AdminKey:
+      type: apiKey
+      in: header
+      name: X-Admin-Key
+      description: |
+        Cle de demonstration, une par role : `key-lecteur`, `key-operateur`
+        ou `key-admin`.
+  headers:
+    Location:
+      description: URI de la ressource creee
+      schema:
+        type: string
+  parameters:
+    TargetId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+      example: dev-01
+    ChangeId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+      example: change-1
+    ExecutionId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+      example: exec-1
+  responses:
+    BadRequest:
+      description: Corps invalide (JSON mal forme, champ manquant ou valeur interdite)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: invalid_config
+            message: port hors plage (1024-65535)
+    Unauthorized:
+      description: Header X-Admin-Key absent ou invalide
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: unauthorized
+            message: Header X-Admin-Key absent ou invalide
+    Forbidden:
+      description: Role insuffisant pour cette operation
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: forbidden
+            message: Droits insuffisants
+    NotFound:
+      description: Ressource introuvable
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: not_found
+            message: Changement introuvable
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+          description: Code court exploitable par un programme
+        message:
+          type: string
+          description: Explication lisible
+      required: [error, message]
+    Target:
+      type: object
+      properties:
+        id:
+          type: string
+          example: dev-01
+        name:
+          type: string
+          example: Machine dev
+        environment:
+          type: string
+          enum: [dev, test, preprod]
+        location:
+          type: string
+          description: Emplacement gere cote serveur, toujours sous sandbox/
+          example: sandbox/targets/dev-01
+        status:
+          type: string
+          enum: [available, unavailable]
+      required: [id, name, environment, location, status]
+    TargetCreate:
+      type: object
+      properties:
+        id:
+          type: string
+          pattern: "^[a-z0-9-]{1,30}$"
+          example: qa-01
+        name:
+          type: string
+          minLength: 1
+          maxLength: 50
+          example: Machine qualification
+        environment:
+          type: string
+          enum: [dev, test, preprod]
+      required: [id, name, environment]
+      additionalProperties: false
+    ConfigContent:
+      type: object
+      properties:
+        serviceName:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{1,30}$"
+          example: demo-service
+        port:
+          type: integer
+          minimum: 1024
+          maximum: 65535
+          example: 4000
+        logLevel:
+          type: string
+          enum: [DEBUG, INFO, WARN, ERROR]
+      required: [serviceName, port, logLevel]
+      additionalProperties: false
+    ConfigVersion:
+      type: object
+      properties:
+        id:
+          type: string
+          example: config-v1
+        content:
+          $ref: "#/components/schemas/ConfigContent"
+        createdAt:
+          type: string
+          format: date-time
+        author:
+          type: string
+          example: omar
+      required: [id, content, createdAt, author]
+    ChangeCreate:
+      type: object
+      properties:
+        versionId:
+          type: string
+          example: config-v1
+        targets:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            pattern: "^[a-z0-9-]{1,30}$"
+          example: [dev-01, test-01]
+        justification:
+          type: string
+          minLength: 1
+          maxLength: 200
+          example: Passage du port 3000 a 4000
+      required: [versionId, targets, justification]
+    Change:
+      type: object
+      properties:
+        id:
+          type: string
+          example: change-1
+        versionId:
+          type: string
+          example: config-v1
+        targets:
+          type: array
+          items:
+            type: string
+        justification:
+          type: string
+        status:
+          type: string
+          enum:
+            - draft
+            - approved
+            - running
+            - succeeded
+            - partially_failed
+            - failed
+            - rolled_back
+        createdBy:
+          type: string
+        approvedBy:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, versionId, targets, justification, status, createdBy, approvedBy, createdAt]
+    Plan:
+      type: object
+      properties:
+        id:
+          type: string
+          example: plan-1
+        changeId:
+          type: string
+        versionId:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        files:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlanFile"
+      required: [id, changeId, versionId, createdAt, files]
+    PlanFile:
+      type: object
+      properties:
+        target:
+          type: string
+          example: dev-01
+        file:
+          type: string
+          example: sandbox/targets/dev-01/service-config.json
+        available:
+          type: boolean
+          description: Faux si la cible est indisponible et ne pourra pas etre deployee
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldChange"
+      required: [target, file, available, changes]
+    FieldChange:
+      type: object
+      properties:
+        field:
+          type: string
+          example: port
+        old:
+          nullable: true
+          oneOf:
+            - type: string
+            - type: integer
+          example: 3000
+        new:
+          oneOf:
+            - type: string
+            - type: integer
+          example: 4000
+      required: [field, old, new]
+    Approval:
+      type: object
+      properties:
+        changeId:
+          type: string
+        status:
+          type: string
+          enum: [approved]
+        approvedBy:
+          type: string
+      required: [changeId, status, approvedBy]
+    Execution:
+      type: object
+      properties:
+        id:
+          type: string
+          example: exec-1
+        changeId:
+          type: string
+        status:
+          type: string
+          enum: [running, succeeded, partially_failed, failed]
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+          nullable: true
+        rolledBack:
+          type: boolean
+        targets:
+          type: array
+          items:
+            $ref: "#/components/schemas/DeployResult"
+      required: [id, changeId, status, startedAt, finishedAt, rolledBack, targets]
+    DeployResult:
+      type: object
+      properties:
+        id:
+          type: string
+          example: test-01
+        status:
+          type: string
+          enum: [succeeded, failed]
+        reason:
+          type: string
+          enum: [target_unavailable, write_error]
+          description: Present uniquement si status vaut failed
+      required: [id, status]
+      example:
+        id: test-01
+        status: failed
+        reason: target_unavailable
+    Rollback:
+      type: object
+      properties:
+        id:
+          type: string
+          example: rollback-1
+        executionId:
+          type: string
+        status:
+          type: string
+          enum: [running, succeeded, failed]
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+          nullable: true
+        targets:
+          type: array
+          items:
+            $ref: "#/components/schemas/RestoreResult"
+      required: [id, executionId, status, startedAt, finishedAt, targets]
+    RestoreResult:
+      type: object
+      properties:
+        id:
+          type: string
+          example: dev-01
+        status:
+          type: string
+          enum: [restored, failed]
+        reason:
+          type: string
+          enum: [restore_mismatch, restore_error]
+          description: Present uniquement si status vaut failed
+      required: [id, status]
+    AuditEvent:
+      type: object
+      properties:
+        id:
+          type: string
+          example: audit-1
+        actor:
+          type: string
+          example: ada
+        action:
+          type: string
+          description: |
+            Action tracee : create_target, create_config_version,
+            create_change, create_plan, approve_change, execute_change,
+            rollback_execution, ou "METHODE /chemin" pour un acces refuse.
+          example: approve_change
+        target:
+          type: string
+          description: Identifiant de la ressource concernee, ou "-" si non applicable
+          example: change-1
+        result:
+          type: string
+          description: |
+            ok, refused, locked, denied, ou le statut final de l'execution ou
+            du retour arriere (succeeded, partially_failed, failed).
+          example: ok
+        date:
+          type: string
+          format: date-time
+      required: [id, actor, action, target, result, date]

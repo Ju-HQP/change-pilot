@@ -1,0 +1,5 @@
+{
+  "serviceName": "demo-service",
+  "port": 3000,
+  "logLevel": "INFO"
+}
