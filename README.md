@@ -111,6 +111,7 @@ Toutes les routes mis à part /health nécessitent `X-Admin-Key`dans les headers
 |---|---|---|---|---|
 | GET | `/api/executions/{id}` | lecteur | 200 | 401, 404 |
 | POST | `/api/executions/{id}/rollbacks` | opérateur | 201 | 401, 403, 404, 409 |
+| GET | `/api/rollbacks/{id}` | lecteur | 200 | 401, 404 |
 
 ### Audit
 

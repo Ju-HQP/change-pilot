@@ -277,10 +277,23 @@ describe("ChangePilot", () => {
   it("restaure dev-01 a l'identique, octet pour octet", async () => {
     const res = await call("POST", "/api/executions/" + executionId + "/rollbacks", KEYS.operateur);
     assert.strictEqual(res.status, 201);
+    assert.ok(res.headers.get("location").startsWith("/api/rollbacks/"));
     assert.strictEqual(res.body.status, "succeeded");
     assert.deepStrictEqual(res.body.targets, [{ id: "dev-01", status: "restored" }]);
     const after = await fs.readFile(DEV_FILE);
     assert.ok(after.equals(initialDev));
+  });
+// test du rollback GET pour constater de la bonne exécution
+  it("expose le retour arriere via Location et GET /api/rollbacks/{id}", async () => {
+    const rollbackId = Array.from(services.rollbacks.keys())[0];
+    const ok = await call("GET", "/api/rollbacks/" + rollbackId, KEYS.lecteur);
+    assert.strictEqual(ok.status, 200);
+    assert.strictEqual(ok.body.executionId, executionId);
+    assert.strictEqual(ok.body.status, "succeeded");
+    const ko = await call("GET", "/api/rollbacks/rollback-inconnu", KEYS.lecteur);
+    assert.strictEqual(ko.status, 404);
+    const noKey = await call("GET", "/api/rollbacks/" + rollbackId);
+    assert.strictEqual(noKey.status, 401);
   });
 
   it("refuse une seconde restauration de la meme execution (409)", async () => {

@@ -6,11 +6,14 @@ const versionMethods = require("./versionMethods");
 const changeMethods = require("./changeMethods");
 const executionMethods = require("./executionMethods");
 
+// les méthodes sont séparés dans les fichiers pour + de lisibilité
+// elles sont toutes accessibles depuis services.{method}
 module.exports = {
   targets: store.targets,
   versions: store.versions,
   changes: store.changes,
   executions: store.executions,
+  rollbacks: store.rollbacks,
   audit: store.audit,
   locks: store.locks,
   authenticate: auth.authenticate,

@@ -144,6 +144,11 @@ async function main() {
   res = await call("POST", "/api/executions/" + executionId + "/rollbacks", KEYS.operateur);
   check("retour arriere -> 201", res.status === 201);
   check("restauration reussie", res.body.status === "succeeded");
+  const rollbackLocation = res.headers.get("location");
+  check("Location du retour arriere renseignee", rollbackLocation === "/api/rollbacks/" + res.body.id);
+  const rollbackRead = await call("GET", rollbackLocation, KEYS.lecteur);
+  check("GET du retour arriere -> 200", rollbackRead.status === 200);
+  
   current = await fs.readFile(DEV_FILE);
   check("dev-01 identique a l'original", current.equals(initial));
   res = await call("POST", "/api/executions/" + executionId + "/rollbacks", KEYS.operateur);
